@@ -53,8 +53,8 @@ function matchesUpstream(trigger: WorkerBuildTrigger): boolean {
   if (!repo || repo.provider_type !== "github") return false;
   // repo_id can be a provider-specific numeric identifier and cannot prove ownership.
   // Only canonical account and repo display names qualify as a candidate.
-  return repo.provider_account_name?.toLowerCase() === "ravelloh"
-    && repo.repo_name?.toLowerCase() === "insightflare";
+  return repo.provider_account_name?.toLowerCase() === "dogwalkerg"
+    && repo.repo_name?.toLowerCase() === "insightflare-ko";
 }
 
 export function assessTriggers(triggers: WorkerBuildTrigger[]): BuildReadiness {
@@ -65,7 +65,7 @@ export function assessTriggers(triggers: WorkerBuildTrigger[]): BuildReadiness {
   const matching = triggers.filter(matchesUpstream);
   if (!matching.length) return assessment(
     "repository-mismatch",
-    "Existing Workers Builds triggers do not point to the official RavelloH/InsightFlare repository.",
+    "Existing Workers Builds triggers do not point to the official dogwalkerg/InsightFlare-ko repository.",
     triggers.length
   );
   const safety = matching.map(inspectTriggerSafety);

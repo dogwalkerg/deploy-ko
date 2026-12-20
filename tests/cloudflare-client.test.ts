@@ -8,7 +8,7 @@ const deploymentId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const sha = "d".repeat(40);
 const annotations = {
   "workers/commit_sha": sha,
-  "workers/repository_url": "https://github.com/RavelloH/InsightFlare",
+  "workers/repository_url": "https://github.com/dogwalkerg/InsightFlare-ko",
   "workers/message": "Independent build for exact upstream commit"
 };
 

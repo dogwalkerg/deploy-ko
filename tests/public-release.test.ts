@@ -16,7 +16,7 @@ const asset = (name: string, bytes: Uint8Array = new Uint8Array([1, 2, 3])) => (
   name,
   size: bytes.length,
   digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
-  browser_download_url: `https://github.com/dogwalkerg/InsightFlare/releases/download/nightly/${name}`
+  browser_download_url: `https://github.com/dogwalkerg/InsightFlare-ko/releases/download/nightly/${name}`
 });
 function release(extra: Record<string, unknown> = {}) {
   return {
@@ -54,7 +54,7 @@ describe("rolling nightly channel resolution", () => {
     });
     const urls = (fetcher as ReturnType<typeof vi.fn>).mock.calls.map(x => String(x[0]));
     expect(urls).toEqual([
-      "https://api.github.com/repos/dogwalkerg/InsightFlare/releases/tags/nightly"
+      "https://api.github.com/repos/dogwalkerg/InsightFlare-ko/releases/tags/nightly"
     ]);
     expect(urls.every((url: string) => !url.includes("/releases/latest") && !url.includes("/releases/tags/v"))).toBe(true);
   });
@@ -136,7 +136,7 @@ function fixture(withSchema = false) {
   }
   const actualDigest = artifactHash.digest("hex");
   const manifest = {
-    schemaVersion: 1, source: { repository: "dogwalkerg/InsightFlare", sha },
+    schemaVersion: 1, source: { repository: "dogwalkerg/InsightFlare-ko", sha },
     artifactDigest: actualDigest,
     config: {
       mainModule: "index.js", compatibilityDate: "2026-03-01",

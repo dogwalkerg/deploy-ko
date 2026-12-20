@@ -35,7 +35,7 @@ describe("upstream main source", () => {
   it("keeps the published SHA when metadata is missing or mismatched", async () => {
     for (const response of [new Response(null, { status: 503 }), Response.json({ sha: "b".repeat(40) })]) {
       const mock = vi.fn(async () => response);
-      await expect(resolvePublishedSource(sha, mock as typeof fetch)).resolves.toMatchObject({ sha, message: "", url: "https://github.com/dogwalkerg/InsightFlare/commit/" + sha });
+      await expect(resolvePublishedSource(sha, mock as typeof fetch)).resolves.toMatchObject({ sha, message: "", url: "https://github.com/dogwalkerg/InsightFlare-ko/commit/" + sha });
     }
   });
   it("fails closed on failed Github fetch", async () => {

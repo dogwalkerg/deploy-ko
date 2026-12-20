@@ -769,7 +769,7 @@ export class CloudflareClient {
     assertWorkerTarget(accountId, scriptName);
     const sha = input.annotations?.["workers/commit_sha"];
     if (!sha || !/^[a-f0-9]{40}$/i.test(sha) ||
-      input.annotations["workers/repository_url"] !== "https://github.com/RavelloH/InsightFlare" ||
+      input.annotations["workers/repository_url"] !== "https://github.com/dogwalkerg/InsightFlare-ko" ||
       !/^\d{4}-\d{2}-\d{2}$/.test(input.compatibilityDate)) {
       throw new DeployError("INVALID_SOURCE", "A verified upstream commit and compatibility date are required to upload a Worker version.");
     }

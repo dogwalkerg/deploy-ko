@@ -474,7 +474,7 @@ export function App() {
               {step === 4 && run && runView?.admin?.password ? <Button onClick={() => void act(() => api.passwordSaved(accountId, run.id), () => track("deploy_password_saved"))} disabled={working}>
                 <RiCheckLine data-icon="inline-start" />{t("passwordSaved")}</Button> : null}
               {step === 4 && run && run.intent !== "uninstall" && !runView?.admin?.password ? <Button asChild>
-                <a href="https://github.com/RavelloH/InsightFlare" target="_blank" rel="noreferrer"
+                <a href="https://github.com/dogwalkerg/InsightFlare-ko" target="_blank" rel="noreferrer"
                   onClick={() => track("deploy_star_clicked", { mode: runMode(run) })}>
                   <RiStarLine data-icon="inline-start" />{t("starOnGitHub")}<RiExternalLinkLine data-icon="inline-end" />
                 </a></Button> : null}

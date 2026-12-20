@@ -8,7 +8,7 @@
   "observability": { "enabled": true },
   "vars": {
     "APP_ORIGIN": "",
-    "SOURCE_REPOSITORY": "dogwalkerg/InsightFlare",
+    "SOURCE_REPOSITORY": "dogwalkerg/InsightFlare-ko",
     "CF_OAUTH_SCOPES": "workers-scripts.edit account-settings.read zone.read",
     "ENVIRONMENT": "production"
   },

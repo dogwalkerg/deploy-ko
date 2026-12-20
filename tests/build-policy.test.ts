@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { BUILD_PROCESS_CONTRACT, inspectTriggerSafety, isNonPromotingVersionUpload } from "../src/core/build-policy";
 
 const repo = {
-  provider_type: "github", provider_account_id: "68409330",
-  provider_account_name: "RavelloH", repo_id: "1169432997", repo_name: "InsightFlare"
+  provider_type: "github", provider_account_id: "36788116",
+  provider_account_name: "dogwalkerg", repo_id: "1504391072", repo_name: "InsightFlare-ko"
 };
 const stage = "pnpm exec wrangler versions upload --config wrangler.toml";
 

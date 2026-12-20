@@ -7,10 +7,10 @@
  * repository, the build token or the D1 migration process.
  */
 export const OFFICIAL_GITHUB = {
-  owner: "RavelloH",
-  repository: "InsightFlare",
-  ownerId: "68409330",
-  repositoryId: "1169432997",
+  owner: "dogwalkerg",
+  repository: "InsightFlare-ko",
+  ownerId: "36788116",
+  repositoryId: "1504391072",
   ref: "main"
 } as const;
 
@@ -108,7 +108,7 @@ export interface BuildProcessContract {
 }
 
 export const BUILD_PROCESS_CONTRACT: Readonly<BuildProcessContract> = {
-  sourceRepository: "RavelloH/InsightFlare",
+  sourceRepository: "dogwalkerg/InsightFlare-ko",
   branch: "main",
   immutableCommitRequired: true,
   compilationCommand: "pnpm exec tsx scripts/build.ts --target cf --skip-prebuild",

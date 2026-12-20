@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 
 # Exact upstream repository, never supplied by an API caller.
-readonly UPSTREAM="https://github.com/RavelloH/InsightFlare.git"
+readonly UPSTREAM="https://github.com/dogwalkerg/InsightFlare-ko.git"
 readonly SHA="${IFD_SOURCE_SHA:-}"
 if [[ ! "${SHA}" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Invalid pinned source SHA" >&2

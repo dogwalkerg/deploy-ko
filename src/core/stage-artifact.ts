@@ -244,7 +244,7 @@ export function planStagedUpgrade(
       ...(migrations ? { migrations } : {}),
       annotations: {
         "workers/commit_sha": reviewed.sourceSha.toLowerCase(),
-        "workers/repository_url": "https://github.com/dogwalkerg/InsightFlare",
+        "workers/repository_url": "https://github.com/dogwalkerg/InsightFlare-ko",
         "workers/message": "Reviewed artifact " + reviewed.artifactDigest.slice(0, 16)
       },
       ...(pack.config.observability ? { observability: pack.config.observability } : {})

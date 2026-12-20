@@ -12,10 +12,10 @@ const official: WorkerBuildTrigger = {
   build_token_uuid: "8aa4ee08-20ef-41ee-89be-61ef1155d2a2",
   repo_connection: {
     provider_type: "github",
-    provider_account_id: "68409330",
-    provider_account_name: "RavelloH",
-    repo_id: "1169432997",
-    repo_name: "InsightFlare"
+    provider_account_id: "36788116",
+    provider_account_name: "dogwalkerg",
+    repo_id: "1504391072",
+    repo_name: "InsightFlare-ko"
   }
 };
 

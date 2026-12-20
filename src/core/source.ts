@@ -1,6 +1,6 @@
 import { DeployError } from "../types";
 
-export const UPSTREAM = "dogwalkerg/InsightFlare";
+export const UPSTREAM = "dogwalkerg/InsightFlare-ko";
 const SHA = /^[0-9a-f]{40}$/;
 
 export interface MainCommit {

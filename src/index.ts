@@ -34,7 +34,7 @@ app.onError((error, c) => {
 
 app.get("/api/v1/health", c => c.json({ ok: true, service: "insightflare-deploy", d1MigrationsAvailable: true, existingWorkerUpgradesAvailable: true, newInstallationAvailable: true }));
 app.get("/api/v1/config", c => c.json({
-  source: c.env.SOURCE_REPOSITORY || "RavelloH/InsightFlare",
+  source: c.env.SOURCE_REPOSITORY || "dogwalkerg/InsightFlare-ko",
   oauthConfigured: oauthConfigured(c.env),
   existingWorkerUpgradesAvailable: true,
   newInstallationAvailable: true,
