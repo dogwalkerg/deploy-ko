@@ -18,20 +18,20 @@ describe("least-privilege Cloudflare OAuth escalation", () => {
   });
   it("requests Worker upload permission only when explicitly selected", () => {
     expect(requestedOAuthScopes(defaultScopes,"workers-write")).toBe(
-      defaultScopes+" workers-scripts.write"
+      defaultScopes+" workers-scripts.edit"
     );
     expect(requestedOAuthScopes(defaultScopes)).toBe(defaultScopes);
   });
   it("requests every deployment capability in a single explicit consent", () => {
     expect(requestedOAuthScopes(defaultScopes,"deploy")).toBe(
-      defaultScopes+" d1.read d1.write workers-scripts.write workers-kv-storage.read workers-kv-storage.write account-analytics.read account-api-tokens.write"
+      defaultScopes+" d1.read d1.write workers-scripts.edit workers-kv-storage.read workers-kv-storage.write account-analytics.read account-api-tokens.write"
     );
   });
   it("never duplicates a previously allowed scope", () => {
     expect(requestedOAuthScopes(defaultScopes+" d1.read", "d1-read").split("d1.read")).toHaveLength(2);
   });
   it("does not allow raw user-provided OAuth scope escalation", () => {
-    for (const request of ["d1.write", "workers-scripts.write", "admin", "d1-read d1.write"]) {
+    for (const request of ["d1.write", "workers-scripts.edit", "admin", "d1-read d1.write"]) {
       expect(() => requestedOAuthScopes(defaultScopes, request)).toThrow("Unsupported");
     }
   });

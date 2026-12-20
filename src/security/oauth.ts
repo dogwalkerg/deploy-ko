@@ -65,7 +65,7 @@ export function requestedOAuthScopes(base: string, capability?: string): string 
   const scopes = new Set(base.split(/\s+/).filter(Boolean));
   if (["d1-read", "d1-write", "deploy"].includes(capability ?? "")) scopes.add("d1.read");
   if (["d1-write", "deploy"].includes(capability ?? "")) scopes.add("d1.write");
-  if (["workers-write", "deploy"].includes(capability ?? "")) scopes.add("workers-scripts.write");
+  if (["workers-write", "deploy"].includes(capability ?? "")) scopes.add("workers-scripts.edit");
   if (capability === "deploy") {
     // New installations create a KV namespace and a read-only Analytics Engine
     // token; an OAuth-created token can only carry scopes granted here.
@@ -85,6 +85,27 @@ export async function grantedScopes(c: AppContext): Promise<string[] | null> {
   const id = cookie(c);
   const session = id ? await readSession(c.env, id) : null;
   return session?.scopes ?? null;
+}
+
+/** The account-scoped API token minted from this session for one account, if it is still cached. */
+export async function accountApiToken(c: AppContext, accountId: string): Promise<string | null> {
+  const id = cookie(c);
+  if (!id || !c.env.SESSION_ENCRYPTION_KEY) return null;
+  const session = await readSession(c.env, id);
+  const sealed = session?.accountTokens?.[accountId];
+  if (!sealed) return null;
+  try { return await unsealToken(sealed, c.env.SESSION_ENCRYPTION_KEY); }
+  catch { return null; }
+}
+
+/** Remember the account-scoped API token for the lifetime of the OAuth session. */
+export async function saveAccountApiToken(c: AppContext, accountId: string, token: string): Promise<void> {
+  const id = cookie(c);
+  if (!id || !c.env.SESSION_ENCRYPTION_KEY) return;
+  const session = await readSession(c.env, id);
+  if (!session?.bearer) return;
+  const sealed = await sealToken(token, c.env.SESSION_ENCRYPTION_KEY, session.expiresAt);
+  await saveSession(c.env, id, { ...session, accountTokens: { ...(session.accountTokens ?? {}), [accountId]: sealed } });
 }
 
 export function oauthConfigured(env: Env): boolean {

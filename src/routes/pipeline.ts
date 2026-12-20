@@ -16,7 +16,7 @@ import { generatePassword } from "../core/install-plan";
 import { validAdminPassword } from "../lib/admin-password";
 export { validAdminPassword } from "../lib/admin-password";
 import { runStore, RUN_RETENTION_MS, type StoredRun } from "../session/runs";
-import { assertSameOrigin, userToken, grantedScopes, ANALYTICS_READER_SCOPES } from "../security/oauth";
+import { assertSameOrigin, userToken, grantedScopes, accountApiToken, saveAccountApiToken, ANALYTICS_READER_SCOPES } from "../security/oauth";
 import { sealToken, unsealToken } from "../security/crypto";
 
 const ACCOUNT = /^[a-f0-9]{32}$/;
@@ -30,12 +30,47 @@ function accountParam(value: string | undefined): string {
   return id;
 }
 
+/**
+ * Permission groups of the short-lived account API token the pipeline runs on.
+ * They mirror the OAuth scopes the deploy capability asks for.
+ */
+const PIPELINE_PERMISSION_GROUPS = [
+  "Workers Editor", "Workers KV Storage Read", "Workers KV Storage Write",
+  "D1 Read", "D1 Write", "Zone Read", "Account Analytics Read",
+  "Account API Tokens Write", "Account Settings Read"
+];
+const PIPELINE_TOKEN_LIFETIME_MS = 2 * 60 * 60_000;
+
 async function authorizedClient(c: { env: Env } & Parameters<typeof userToken>[0], accountId: string) {
-  const client = new CloudflareClient(await userToken(c));
+  const oauth = new CloudflareClient(await userToken(c));
   // Anyone who can reach this account with their own authorization may see
   // and continue its run; nobody else can.
-  await client.requireAccount(accountId);
-  return client;
+  await oauth.requireAccount(accountId);
+
+  const cached = await accountApiToken(c, accountId);
+  if (cached) return new CloudflareClient(cached);
+
+  // Cloudflare refuses OAuth access tokens on the Workers static-asset upload API
+  // (HTTP 403 "No access to the specified resource"), while an account API token that
+  // carries the same permission groups is accepted. Mint a short-lived, account-scoped
+  // API token from the OAuth session and run this account's pipeline on it.
+  try {
+    const groups = await oauth.accountTokenPermissionGroups(accountId);
+    const wanted = PIPELINE_PERMISSION_GROUPS
+      .map(name => groups.find(group => group.name === name))
+      .filter((group): group is { id: string; name: string } => Boolean(group));
+    if (!wanted.some(group => group.name === "Workers Editor")) {
+      throw new DeployError("UNAVAILABLE", "The Workers Editor permission group is not available for this authorization.", 403);
+    }
+    const expiresOn = new Date(Date.now() + PIPELINE_TOKEN_LIFETIME_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const created = await oauth.createAccountToken(accountId, "InsightFlare Deploy (temporary session token)", wanted.map(group => group.id), expiresOn);
+    await saveAccountApiToken(c, accountId, created.value);
+    return new CloudflareClient(created.value);
+  } catch (error) {
+    // Narrower authorizations (for example D1 read only) cannot mint a token; keep using OAuth.
+    console.log(JSON.stringify({ event: "pipeline_token_unavailable", message: error instanceof Error ? error.message : String(error) }));
+    return oauth;
+  }
 }
 
 /** Verified archive for exactly this SHA/digest (fails if nightly has moved on). */
@@ -157,7 +192,7 @@ pipelineRoutes.post("/:accountId/uninstall", async c => {
   const plan = await previewUninstall(client, accountId, stored.run);
   if (body.digest !== plan.digest) throw new DeployError("SOURCE_MOVED", "Uninstall plan changed. Review again.", 409);
   const scopes = await grantedScopes(c);
-  const required = [...(plan.workerId || plan.domains.length ? ["workers-scripts.write"] : []),
+  const required = [...(plan.workerId || plan.domains.length ? ["workers-scripts.edit"] : []),
     ...(plan.database ? ["d1.write"] : []), ...(plan.kv ? ["workers-kv-storage.write"] : [])];
   if (scopes && required.some(scope => !scopes.includes(scope))) {
     throw new DeployError("UNAVAILABLE", "Re-authorize Cloudflare with the required write permissions before uninstalling.", 403);

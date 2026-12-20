@@ -252,6 +252,8 @@ export class CloudflareClient {
     if (!result.ok || payload?.success !== true || !payload || (payload.result === undefined && init.method !== "DELETE")) {
       const reason = payload?.errors?.[0]?.code;
       // Do not print upstream response bodies (they can contain confidential request data).
+      // Only the endpoint and status are logged so a failing Cloudflare call can be identified.
+      console.log(JSON.stringify({ event: "cf_api_error", path, status: result.status, code: reason ?? null }));
       throw new DeployError("UPSTREAM_UNAVAILABLE", `Cloudflare request failed (HTTP ${result.status}${reason ? `, code ${reason}` : ""}).`, result.status === 401 || result.status === 403 ? 403 : 502,
         typeof reason === "number" ? reason : undefined, "CLOUDFLARE_API", result.status);
     }
@@ -634,7 +636,9 @@ export class CloudflareClient {
       await this.get(`/accounts/${accountId}/workers/scripts/${encodeURIComponent(scriptName)}/settings`);
       return true;
     } catch (error) {
-      if (error instanceof DeployError && error.cloudflareCode === 10007) return false;
+      // 10007: no such Worker. 10222: a Worker shell exists but has no versions yet
+      // (an interrupted upload leaves one behind); it has no settings and is installable.
+      if (error instanceof DeployError && (error.cloudflareCode === 10007 || error.cloudflareCode === 10222)) return false;
       throw error;
     }
   }
@@ -1046,14 +1050,21 @@ export class CloudflareClient {
       typeof item?.id === "string" && typeof item.name === "string");
   }
 
-  /** Creates an account-owned API token limited to the given permission groups on this account. */
-  async createAccountToken(accountId: string, name: string, permissionGroupIds: string[]): Promise<{ id: string; value: string }> {
+  /**
+   * Creates an account-owned API token limited to the given permission groups on this account.
+   * `expiresOn` uses Cloudflare's "2006-01-02T15:04:05Z" format (no milliseconds).
+   */
+  async createAccountToken(accountId: string, name: string, permissionGroupIds: string[], expiresOn?: string): Promise<{ id: string; value: string }> {
     if (!ACCOUNT_ID.test(accountId) || !name || name.length > 120 || permissionGroupIds.length < 1 ||
         permissionGroupIds.some(id => !/^[a-f0-9]{32}$/i.test(id))) {
       throw new DeployError("INVALID_SOURCE", "Invalid API token request.");
     }
+    if (expiresOn !== undefined && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(expiresOn)) {
+      throw new DeployError("INVALID_SOURCE", "Invalid API token expiry.");
+    }
     const result = await this.postJson<{ id?: string; value?: string }>(`/accounts/${accountId}/tokens`, {
       name,
+      ...(expiresOn ? { expires_on: expiresOn } : {}),
       policies: [{
         effect: "allow",
         permission_groups: permissionGroupIds.map(id => ({ id })),

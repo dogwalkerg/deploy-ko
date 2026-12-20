@@ -8,6 +8,12 @@ export interface SessionRecord {
   bearer?: SealedToken;
   /** Scopes Cloudflare actually granted (users can untick optional ones); null when unknown. */
   scopes?: string[] | null;
+  /**
+   * Short-lived account API tokens minted from this OAuth session, keyed by account id.
+   * Cloudflare refuses OAuth access tokens on the Workers assets upload API, so the
+   * pipeline runs on an account API token with the same permission groups instead.
+   */
+  accountTokens?: Record<string, SealedToken>;
 }
 
 const SESSION_KEY = "session";

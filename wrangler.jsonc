@@ -9,7 +9,7 @@
   "vars": {
     "APP_ORIGIN": "",
     "SOURCE_REPOSITORY": "dogwalkerg/InsightFlare",
-    "CF_OAUTH_SCOPES": "workers-scripts.read account-settings.read zone.read",
+    "CF_OAUTH_SCOPES": "workers-scripts.edit account-settings.read zone.read",
     "ENVIRONMENT": "production"
   },
   "assets": {
