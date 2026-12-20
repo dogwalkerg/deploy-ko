@@ -459,7 +459,7 @@ const enMessages: AppMessages = {
 };
 const zhMessages: AppMessages = {
   "deploy": {
-    "brand": "InsightFlare Deploy",
+    "brand": "CF网站统计系统安装器",
     "tagline": "你的分析数据，留在你自己的 Cloudflare 账号里。",
     "wizard": "部署向导",
     "wizardHelp": "一键把 InsightFlare 安装或更新到你自己的 Cloudflare 账号。所有操作都使用你的授权执行，中途中断也可以继续。",
