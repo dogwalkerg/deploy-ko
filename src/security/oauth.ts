@@ -15,7 +15,10 @@ const OAUTH_TIMEOUT_MS = 10 * 60_000;
 const SID = /^[A-Za-z0-9_-]{24,128}$/;
 
 function origin(c: AppContext): string {
-  const value = c.env.APP_ORIGIN;
+  // APP_ORIGIN is optional: when it is empty, follow the origin that is actually serving this
+  // deployment (workers.dev or any custom domain). OAuth redirect_uri and the Origin check
+  // then always match the host the browser is on, so a fork works without editing config.
+  const value = c.env.APP_ORIGIN?.trim() || new URL(c.req.url).origin;
   if (!value) throw new DeployError("MISCONFIGURED", "APP_ORIGIN is not configured.", 503);
   const parsed = new URL(value);
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && parsed.hostname === "localhost")) {
