@@ -248,12 +248,15 @@ export class CloudflareClient {
       headers,
       signal: AbortSignal.timeout(timeoutMs)
     });
-    const payload = await result.json().catch(() => null) as CfPayload<T> | null;
+    const rawText = await result.text().catch(() => "");
+    let payload: CfPayload<T> | null = null;
+    try { payload = JSON.parse(rawText) as CfPayload<T>; } catch { payload = null; }
     if (!result.ok || payload?.success !== true || !payload || (payload.result === undefined && init.method !== "DELETE")) {
       const reason = payload?.errors?.[0]?.code;
       // Do not print upstream response bodies (they can contain confidential request data).
       // Only the endpoint and status are logged so a failing Cloudflare call can be identified.
-      console.log(JSON.stringify({ event: "cf_api_error", path, status: result.status, code: reason ?? null }));
+      const detail = (payload?.errors?.[0] as { message?: string } | undefined)?.message ?? rawText.slice(0, 300);
+      console.log(JSON.stringify({ event: "cf_api_error", path, status: result.status, code: reason ?? null, detail: String(detail).slice(0, 300) }));
       throw new DeployError("UPSTREAM_UNAVAILABLE", `Cloudflare request failed (HTTP ${result.status}${reason ? `, code ${reason}` : ""}).`, result.status === 401 || result.status === 403 ? 403 : 502,
         typeof reason === "number" ? reason : undefined, "CLOUDFLARE_API", result.status);
     }
