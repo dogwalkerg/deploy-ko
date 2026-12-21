@@ -239,6 +239,11 @@ export class CloudflareClient {
   // so the default must not be the bare global stored on `this`.
   constructor(private readonly token: string, private readonly http: typeof fetch = (input, init) => fetch(input, init)) {}
 
+  /** Bearer token this client authenticates with; handed to the Durable Object that runs a pipeline step. */
+  get bearerToken(): string {
+    return this.token;
+  }
+
   private async request<T>(path: string, init: RequestInit, timeoutMs = 30000, bearerToken = this.token): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${bearerToken}`);

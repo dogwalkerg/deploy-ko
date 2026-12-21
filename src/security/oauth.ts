@@ -69,6 +69,10 @@ export function requestedOAuthScopes(base: string, capability?: string): string 
   if (capability === "deploy") {
     // New installations create a KV namespace and a read-only Analytics Engine
     // token; an OAuth-created token can only carry scopes granted here.
+    // "Workers Editor" cannot create a Worker, so a fresh install also asks for
+    // Workers Admin; attaching the custom domain needs Workers Routes Write.
+    scopes.add("workers-scripts.admin");
+    scopes.add("workers-routes.write");
     scopes.add("workers-kv-storage.read");
     scopes.add("workers-kv-storage.write");
     scopes.add("account-analytics.read");

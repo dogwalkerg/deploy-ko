@@ -5,11 +5,10 @@ import { CloudflareClient, isHostname } from "../providers/cloudflare/client";
 import { discoverDeployment } from "../providers/cloudflare/discovery";
 import { resolvePublishedSource, type MainCommit } from "../core/source";
 import { githubFetcher } from "../core/github";
-import {
-  resolveLatestPublicNightly, resolvePublicDeployRelease, downloadVerifiedPublicRelease, type ReleaseArtifact
-} from "../core/public-release";
+import { resolveLatestPublicNightly, downloadVerifiedPublicRelease } from "../core/public-release";
+import { loadPinnedRelease, checkHealth } from "../core/pipeline-runtime";
 import { accountOverview } from "../core/overview";
-import { advanceRun, createRun, retryRun, type PipelineRun, type PipelineIntent, type CustomDomain } from "../core/pipeline";
+import { createRun, retryRun, type PipelineIntent, type CustomDomain } from "../core/pipeline";
 import { createUninstallRun } from "../core/pipeline";
 import { previewUninstall } from "../core/uninstall";
 import { generatePassword } from "../core/install-plan";
@@ -35,7 +34,11 @@ function accountParam(value: string | undefined): string {
  * They mirror the OAuth scopes the deploy capability asks for.
  */
 const PIPELINE_PERMISSION_GROUPS = [
-  "Workers Editor", "Workers KV Storage Read", "Workers KV Storage Write",
+  // "Workers Editor" can update an existing Worker but cannot create one, so a
+  // fresh install also needs "Workers Admin"; the custom domain is attached
+  // through the Workers domains API, which lives behind "Workers Routes Write".
+  "Workers Admin", "Workers Editor", "Workers Routes Write",
+  "Workers KV Storage Read", "Workers KV Storage Write",
   "D1 Read", "D1 Write", "Zone Read", "Account Analytics Read",
   "Account API Tokens Write", "Account Settings Read"
 ];
@@ -70,37 +73,6 @@ async function authorizedClient(c: { env: Env } & Parameters<typeof userToken>[0
     // Narrower authorizations (for example D1 read only) cannot mint a token; keep using OAuth.
     console.log(JSON.stringify({ event: "pipeline_token_unavailable", message: error instanceof Error ? error.message : String(error) }));
     return oauth;
-  }
-}
-
-/** Verified archive for exactly this SHA/digest (fails if nightly has moved on). */
-async function loadPinnedRelease(github: typeof fetch, sha: string, artifactDigest: string): Promise<ReleaseArtifact> {
-  let pointer;
-  try {
-    pointer = await resolvePublicDeployRelease(sha, github);
-  } catch (error) {
-    // Nightly keeps only the newest build: once its pointer moves, the pinned one is unavailable.
-    if (error instanceof DeployError && error.code === "UNAVAILABLE" && error.status === 409) {
-      throw new DeployError("SOURCE_MOVED", "A newer official build replaced the reviewed one. Start the deployment again.", 409);
-    }
-    throw error;
-  }
-  if (pointer.artifactDigest !== artifactDigest) {
-    throw new DeployError("SOURCE_MOVED", "The official build for this commit changed. Start the deployment again.", 409);
-  }
-  return downloadVerifiedPublicRelease(pointer, github);
-}
-
-async function checkHealth(url: string): Promise<boolean> {
-  try {
-    const response = await fetch(url + "/healthz", {
-      redirect: "manual", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000)
-    });
-    if (!response.ok) return false;
-    const body = await response.json().catch(() => null) as { ok?: unknown; service?: unknown } | null;
-    return body?.ok === true && body.service === "insightflare";
-  } catch {
-    return false;
   }
 }
 
@@ -252,39 +224,10 @@ pipelineRoutes.post("/:accountId/run/advance", async c => {
   const { runId } = await c.req.json().catch(() => ({})) as { runId?: string };
   if (typeof runId !== "string") throw new DeployError("INVALID_SOURCE", "runId is required.");
   const client = await authorizedClient(c, accountId);
-  const { run, leaseId } = await runStore.lease(c.env, accountId, runId);
-  let next: PipelineRun;
-  try {
-    next = await advanceRun(run, {
-      client,
-      loadRelease: (sha, digest) => loadPinnedRelease(githubFetcher(c.env.GITHUB_TOKEN), sha, digest),
-      adminPassword: async () => {
-        const stored = await runStore.read(c.env, accountId);
-        if (!stored.adminPassword || !c.env.SESSION_ENCRYPTION_KEY) {
-          throw new DeployError("UNAVAILABLE", "The generated administrator password is no longer available. Start again.", 409);
-        }
-        return unsealToken(stored.adminPassword, c.env.SESSION_ENCRYPTION_KEY);
-      },
-      checkHealth,
-      now: () => Date.now()
-    });
-  } catch (error) {
-    // advanceRun records step failures itself; this is a defect or storage failure.
-    await runStore.commit(c.env, accountId, leaseId, run);
-    throw error;
-  }
-  let stored = await runStore.commit(c.env, accountId, leaseId, next);
-  // A password the user chose is never shown again, so there is no reason to keep it.
-  if (next.phase === "succeeded" && next.customAdminPassword && stored.adminPassword) {
-    stored = await runStore.forgetPassword(c.env, accountId, next.id);
-  }
-  const settled = run.phase === "running" && next.phase !== "running" &&
-    stored.run?.id === next.id && stored.run.phase === next.phase && stored.run.updatedAt === next.updatedAt;
-  // Only the request that committed these transitions reports them, even when
-  // a different tab has a stale view of the same run.
-  const settledStepIds = stored.run?.id === next.id && stored.run.updatedAt === next.updatedAt
-    ? next.steps.filter((step, i) => run.steps[i]?.status === "pending" && step.status !== "pending").map(step => step.id)
-    : [];
+  // The step itself runs inside the account's Durable Object: a stateless
+  // invocation is capped at 10 ms CPU on the Workers Free plan, which is not
+  // enough to verify the release archive and upload the Worker's assets.
+  const { stored, settled, settledStepIds } = await runStore.advance(c.env, accountId, runId, client.bearerToken);
   return c.json({ ...await publicRun(c.env, stored), settled, settledStepIds }, 200, NO_STORE);
 });
 

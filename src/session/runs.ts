@@ -1,7 +1,10 @@
-import type { Env } from "../types";
+import type { ApiErrorCode, Env } from "../types";
 import { DeployError } from "../types";
-import type { SealedToken } from "../security/crypto";
-import type { PipelineRun } from "../core/pipeline";
+import { unsealToken, type SealedToken } from "../security/crypto";
+import { advanceRun, type PipelineRun } from "../core/pipeline";
+import { loadPinnedRelease, checkHealth } from "../core/pipeline-runtime";
+import { githubFetcher } from "../core/github";
+import { CloudflareClient } from "../providers/cloudflare/client";
 
 const RUN_KEY = "pipeline";
 const PASSWORD_KEY = "pipeline-admin-password";
@@ -33,7 +36,7 @@ function json(body: unknown, status = 200): Response {
  * that two tabs cannot advance the same run at the same time.
  */
 export class DeploymentRun {
-  constructor(private readonly state: DurableObjectState) {}
+  constructor(private readonly state: DurableObjectState, private readonly env?: Env) {}
 
   private async read(): Promise<StoredRun> {
     const [run, adminPassword, lease] = await Promise.all([
@@ -48,14 +51,83 @@ export class DeploymentRun {
     await this.state.storage.setAlarm(run.updatedAt + RUN_RETENTION_MS);
   }
 
+  private async commitLease(leaseId: string, run: PipelineRun): Promise<StoredRun> {
+    await this.state.storage.transaction(async txn => {
+      const lease = await txn.get<Lease>(LEASE_KEY);
+      if (!lease || lease.id !== leaseId) return;
+      await txn.put(RUN_KEY, run);
+      await txn.delete(LEASE_KEY);
+    });
+    await this.scheduleCleanup(run);
+    return this.read();
+  }
+
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (request.method === "GET" && pathname === "/pipeline") return json(await this.read());
     if (request.method !== "POST") return new Response(null, { status: 405 });
     const body = await request.json().catch(() => ({})) as {
-      run?: PipelineRun; runId?: string; leaseId?: string; adminPassword?: SealedToken; expectedUpdatedAt?: number;
+      run?: PipelineRun; runId?: string; leaseId?: string; adminPassword?: SealedToken; expectedUpdatedAt?: number; token?: string;
     };
     const now = Date.now();
+
+    // Runs one pipeline step here, inside the Durable Object. Durable Objects on
+    // the Workers Free plan are not held to the 10 ms CPU cap of a stateless
+    // invocation, and uploading the Worker (verify archive, hash and push assets)
+    // needs far more than that.
+    if (pathname === "/pipeline/advance") {
+      const { runId, token } = body;
+      if (typeof runId !== "string" || typeof token !== "string" || !token) return json({ error: "missing" }, 400);
+      const env = this.env;
+      if (!env) return json({ error: { code: "UPSTREAM_UNAVAILABLE", message: "Deployment run storage is unavailable.", status: 503 } }, 500);
+      const leased = await this.state.storage.transaction(async txn => {
+        const current = await txn.get<PipelineRun>(RUN_KEY);
+        if (!current || current.id !== runId) return { error: "missing" as const };
+        const lease = await txn.get<Lease>(LEASE_KEY);
+        if (lease && lease.until > now) return { error: "busy" as const };
+        const next: Lease = { id: crypto.randomUUID(), until: now + LEASE_MS };
+        await txn.put(LEASE_KEY, next);
+        return { run: current, leaseId: next.id };
+      });
+      if ("error" in leased) return json(leased, 409);
+      const run = leased.run;
+      let next: PipelineRun;
+      try {
+        next = await advanceRun(run, {
+          client: new CloudflareClient(token),
+          loadRelease: (sha, digest) => loadPinnedRelease(githubFetcher(env.GITHUB_TOKEN), sha, digest),
+          adminPassword: async () => {
+            const sealed = await this.state.storage.get<SealedToken>(PASSWORD_KEY);
+            if (!sealed || !env.SESSION_ENCRYPTION_KEY) {
+              throw new DeployError("UNAVAILABLE", "The generated administrator password is no longer available. Start again.", 409);
+            }
+            return unsealToken(sealed, env.SESSION_ENCRYPTION_KEY);
+          },
+          checkHealth,
+          now: () => Date.now()
+        });
+      } catch (error) {
+        // advanceRun records step failures itself; this is a defect or storage failure.
+        await this.commitLease(leased.leaseId, run);
+        const failure = error instanceof DeployError
+          ? { code: error.code, message: error.message, status: error.status, cloudflareCode: error.cloudflareCode, reason: error.reason, upstreamStatus: error.upstreamStatus }
+          : { code: "UPSTREAM_UNAVAILABLE", message: error instanceof Error ? error.message : String(error), status: 502 };
+        return json({ error: failure }, 500);
+      }
+      let stored = await this.commitLease(leased.leaseId, next);
+      // A password the user chose is never shown again, so there is no reason to keep it.
+      if (next.phase === "succeeded" && next.customAdminPassword && stored.adminPassword) {
+        await this.state.storage.delete(PASSWORD_KEY);
+        stored = await this.read();
+      }
+      const settled = run.phase === "running" && next.phase !== "running";
+      // Only the request that committed these transitions reports them, even when
+      // a different tab has a stale view of the same run.
+      const settledStepIds = next.steps
+        .filter((step, i) => run.steps[i]?.status === "pending" && step.status !== "pending")
+        .map(step => step.id);
+      return json({ stored, settled, settledStepIds });
+    }
 
     if (pathname === "/pipeline/create") {
       const next = body.run;
@@ -179,6 +251,8 @@ export const runStore = {
   read: (env: Env, accountId: string) => call<StoredRun>(env, accountId, "/pipeline"),
   create: (env: Env, accountId: string, run: PipelineRun, adminPassword?: SealedToken) =>
     call<StoredRun>(env, accountId, "/pipeline/create", { run, adminPassword }),
+  advance: (env: Env, accountId: string, runId: string, token: string) =>
+    callAdvance(env, accountId, runId, token),
   lease: (env: Env, accountId: string, runId: string) =>
     call<{ run: PipelineRun; leaseId: string }>(env, accountId, "/pipeline/lease", { runId }),
   commit: (env: Env, accountId: string, leaseId: string, run: PipelineRun) =>
@@ -190,3 +264,33 @@ export const runStore = {
   dismiss: (env: Env, accountId: string, runId: string) =>
     call<StoredRun>(env, accountId, "/pipeline/dismiss", { runId })
 };
+
+export interface AdvanceResult {
+  stored: StoredRun;
+  settled: boolean;
+  settledStepIds: string[];
+}
+
+/** Runs the next pipeline step inside the account's Durable Object and returns its checkpoint. */
+async function callAdvance(env: Env, accountId: string, runId: string, token: string): Promise<AdvanceResult> {
+  const response = await accountStub(env, accountId).fetch(BASE_URL + "/pipeline/advance", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runId, token })
+  });
+  if (response.status === 409) {
+    const { error } = await response.json() as { error?: string };
+    if (error === "missing") throw new DeployError("SOURCE_MOVED", "This deployment run no longer exists. Refresh the page.", 409);
+    throw new DeployError("UNAVAILABLE", "This deployment is being processed in another tab. Wait a moment and refresh.", 409);
+  }
+  if (response.status === 500) {
+    const payload = await response.json().catch(() => null) as {
+      error?: { code?: string; message?: string; status?: number; cloudflareCode?: number; reason?: string; upstreamStatus?: number } | null;
+    } | null;
+    const failure = payload?.error;
+    if (failure?.message) {
+      throw new DeployError((failure.code ?? "UPSTREAM_UNAVAILABLE") as ApiErrorCode, failure.message,
+        failure.status ?? 502, failure.cloudflareCode, failure.reason, failure.upstreamStatus);
+    }
+  }
+  if (!response.ok) throw new DeployError("UPSTREAM_UNAVAILABLE", "Deployment run storage is unavailable.", 503);
+  return response.json() as Promise<AdvanceResult>;
+}
