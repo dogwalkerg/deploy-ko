@@ -16,7 +16,7 @@ export function runMode(run: PipelineRun) {
     ? "configure" : run.intent;
 }
 
-export function reviewProperties(overview: AccountOverview, readerMissing: boolean, domainNew: boolean): EventProperties {
+export function reviewProperties(overview: AccountOverview, readerMissing: boolean): EventProperties {
   return props({
     deployment_kind: overview.deployment.kind,
     ae_status: overview.analyticsEngine ?? "unknown",
@@ -24,7 +24,6 @@ export function reviewProperties(overview: AccountOverview, readerMissing: boole
     ae_reader_authorized: !readerMissing,
     ae_enable: overview.analyticsReader === "switched-off",
     ae_reader: overview.analyticsReader === "missing" || overview.analyticsReader === "switched-off" || Boolean(overview.install?.analyticsDatasets.length && overview.analyticsEngine !== "disabled"),
-    custom_domain: domainNew,
     migrations: overview.install?.migrations ?? overview.update?.pendingMigrations,
     database_action: overview.install?.database.action,
     kv_action: overview.install?.kvNamespace.action,

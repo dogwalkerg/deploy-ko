@@ -17,10 +17,10 @@ describe("deployment analytics", () => {
       analyticsEngine: "enabled", analyticsReader: "switched-off", blockers: [],
       customDomains: ["private.example.com"]
     };
-    expect(reviewProperties(overview, false, true)).toMatchObject({
-      ae_enable: true, ae_reader: true, custom_domain: true, ae_reader_authorized: true
+    expect(reviewProperties(overview, false)).toMatchObject({
+      ae_enable: true, ae_reader: true, ae_reader_authorized: true
     });
-    expect(JSON.stringify(reviewProperties(overview, false, true))).not.toContain("private");
+    expect(JSON.stringify(reviewProperties(overview, false))).not.toContain("private");
   });
 
   it("reports step outcomes and timings without notes, URLs or identifiers", () => {

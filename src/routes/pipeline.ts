@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { DeployError } from "../types";
-import { CloudflareClient, isHostname } from "../providers/cloudflare/client";
+import { CloudflareClient } from "../providers/cloudflare/client";
 import { discoverDeployment } from "../providers/cloudflare/discovery";
 import { githubFetcher } from "../core/github";
 import { resolveLatestPublicNightly } from "../core/public-release";
 import { loadPinnedRelease, checkHealth } from "../core/pipeline-runtime";
-import { createRun, retryRun, type PipelineIntent, type CustomDomain } from "../core/pipeline";
+import { createRun, retryRun, type PipelineIntent } from "../core/pipeline";
 import { createUninstallRun } from "../core/pipeline";
 import { previewUninstall } from "../core/uninstall";
 import { generatePassword } from "../core/install-plan";
@@ -81,23 +81,6 @@ async function readerAuthorized(c: Parameters<typeof grantedScopes>[0]): Promise
 }
 
 /**
- * The hostname is built here from one of the account's own zones plus an
- * optional subdomain, so a request cannot route the Worker anywhere else.
- */
-async function resolveCustomDomain(
-  client: CloudflareClient, accountId: string, input: { zoneId?: unknown; subdomain?: unknown }
-): Promise<CustomDomain> {
-  const zone = (await client.zones(accountId)).find(item => item.id === input.zoneId);
-  const subdomain = typeof input.subdomain === "string" ? input.subdomain.trim().toLowerCase() : "";
-  const hostname = subdomain ? subdomain + "." + zone?.name : zone?.name ?? "";
-  if (!zone || !isHostname(hostname)) {
-    throw new DeployError("INVALID_SOURCE", "Choose one of the account's domains and a valid subdomain.");
-  }
-  return { zoneId: zone.id, zoneName: zone.name, hostname };
-}
-
-
-/**
  * A generated bootstrap password is shown only once the installation has
  * finished; a password the user chose is never sent back.
  */
@@ -165,7 +148,6 @@ pipelineRoutes.post("/:accountId/run", async c => {
   const accountId = accountParam(c.req.param("accountId"));
   const body = await c.req.json().catch(() => null) as {
     intent?: string; sourceSha?: string; artifactDigest?: string; legacyAdoptionApproved?: boolean; adminPassword?: unknown;
-    customDomain?: { zoneId?: unknown; subdomain?: unknown } | null;
   } | null;
   if (!body || (body.intent !== "install" && body.intent !== "update")) {
     throw new DeployError("INVALID_SOURCE", "Intent must be install or update.");
@@ -193,8 +175,7 @@ pipelineRoutes.post("/:accountId/run", async c => {
     configurationOnly: observed.kind === "managed" && observed.deployedSha === pointer.sha,
     legacyAdoptionApproved: body.legacyAdoptionApproved === true, now,
     customAdminPassword: chosenPassword !== null,
-    analyticsReaderAuthorized: await readerAuthorized(c),
-    customDomain: body.customDomain ? await resolveCustomDomain(client, accountId, body.customDomain) : undefined
+    analyticsReaderAuthorized: await readerAuthorized(c)
   });
   let sealed;
   if (run.intent === "install") {

@@ -15,7 +15,6 @@ import { RadioGroup, RadioGroupItem } from "@insightflare/ui/radio-group";
 import { AutoResizer } from "@insightflare/ui/auto-resizer";
 import { AutoTransition } from "@insightflare/ui/auto-transition";
 import type { Account, AccountOverview, PipelineRun, PipelineStep, RunView, Session } from "./api";
-import { isHostname } from "../lib/hostname";
 import { validAdminPassword } from "../lib/admin-password";
 import { runMode } from "./analytics-properties";
 import { ANALYTICS_ENGINE_URL, CLOUDFLARE_WORKER_URL, CONNECT_URL } from "./api";
@@ -101,9 +100,6 @@ export interface ReviewForm {
   passwordMode: "generate" | "custom"; setPasswordMode: (value: "generate" | "custom") => void;
   password: string; setPassword: (value: string) => void;
   repeat: string; setRepeat: (value: string) => void;
-  domainMode: "default" | "custom"; setDomainMode: (value: "default" | "custom") => void;
-  zoneId: string; setZoneId: (value: string) => void;
-  subdomain: string; setSubdomain: (value: string) => void;
 }
 
 export function useReviewForm(): ReviewForm {
@@ -111,11 +107,7 @@ export function useReviewForm(): ReviewForm {
   const [passwordMode, setPasswordMode] = useState<"generate" | "custom">("generate");
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
-  const [domainMode, setDomainMode] = useState<"default" | "custom">("default");
-  const [zoneId, setZoneId] = useState("");
-  const [subdomain, setSubdomain] = useState("insight");
-  return { adopt, setAdopt, passwordMode, setPasswordMode, password, setPassword, repeat, setRepeat,
-    domainMode, setDomainMode, zoneId, setZoneId, subdomain, setSubdomain };
+  return { adopt, setAdopt, passwordMode, setPasswordMode, password, setPassword, repeat, setRepeat };
 }
 
 export type ReviewMode = "install" | "update" | "configure";
@@ -125,17 +117,11 @@ export function reviewDecision(overview: AccountOverview, readerMissing: boolean
   const install = overview.install;
   const update = overview.update;
   const reader = overview.analyticsReader;
-  // Custom domain: one of the account's zones plus an optional subdomain.
-  const zone = overview.zones?.find(item => item.id === form.zoneId);
-  const sub = form.subdomain.trim().toLowerCase();
-  const hostname = zone ? (sub ? sub + "." + zone.name : zone.name) : "";
-  const domainChosen = form.domainMode === "custom";
-  const domainInvalid = domainChosen && (!zone || !isHostname(hostname));
-  const domainNew = domainChosen && !domainInvalid && !(overview.customDomains ?? []).includes(hostname);
-  // Up to date installations can still switch AE on, configure its reader or add a domain.
+  // Custom domains are bound by hand in the Cloudflare dashboard, never by the installer.
+  // Up to date installations can still switch AE on or configure its reader.
   const repairBindings = Boolean(overview.missingAnalyticsBindings?.length) && reader !== "switched-off";
-  const configureOnly = overview.upToDate && !repairBindings && (reader === "missing" || reader === "switched-off" || domainNew);
-  // Nothing is uploaded: only the reader and/or the domain are configured.
+  const configureOnly = overview.upToDate && !repairBindings && (reader === "missing" || reader === "switched-off");
+  // Nothing is uploaded: only the reader is configured.
   const readerOnly = configureOnly && reader !== "switched-off";
   const aeOff = overview.analyticsEngine === "disabled" &&
     (Boolean(install?.analyticsDatasets.length) || reader === "switched-off");
@@ -151,13 +137,13 @@ export function reviewDecision(overview: AccountOverview, readerMissing: boolean
   const available = Boolean(mode) && (!overview.upToDate || configureOnly || repairBindings);
   const blocked = overview.blockers.length > 0 || !overview.release || !available ||
     // Reader-only configuration without the permission to create the token does nothing.
-    (readerOnly && readerMissing && !domainNew) ||
+    (readerOnly && readerMissing) ||
     // Switching Analytics Engine on cannot work until the account has enabled it.
     (configureOnly && reader === "switched-off" && overview.analyticsEngine === "disabled") ||
-    (needsAdoption && !form.adopt) || Boolean(passwordProblem) || domainInvalid;
+    (needsAdoption && !form.adopt) || Boolean(passwordProblem);
   return { install, update, reader, repairBindings, configureOnly, readerOnly, aeOff, readerAffected, custom, passwordProblem,
     needsAdoption, mode, available, blocked, hasMigrations: Boolean(update?.pendingMigrations),
-    hostname, domainChosen, domainInvalid, domainNew, readerConfigures: configureOnly && (reader === "missing" || reader === "switched-off") };
+    readerConfigures: configureOnly && (reader === "missing" || reader === "switched-off") };
 }
 
 export function ReviewStep({ t, tMaybe, overview, accountId, readerMissing, form, onRecheck }: {
@@ -204,7 +190,6 @@ export function ReviewStep({ t, tMaybe, overview, accountId, readerMissing, form
         t("planSecrets"),
         install.analyticsDatasets.length && !d.aeOff ? t("planAnalytics") : null,
         install.analyticsDatasets.length && !d.aeOff && readerPlanned ? t("planAnalyticsReader") : null,
-        d.domainNew ? t("planDomain", { host: d.hostname }) : null,
         install.workersDevSubdomain ? t("planUrl", { url: `https://${install.workerName}.${install.workersDevSubdomain}.workers.dev` }) : null
       ]} />
       {!install.workersDevSubdomain ? <Notice tone="warning">{t("planNoWorkersDev")}</Notice> : null}
@@ -237,23 +222,26 @@ export function ReviewStep({ t, tMaybe, overview, accountId, readerMissing, form
       </div>
     </div> : null}
 
-    {(install || update) && overview.release && !overview.blockers.length
-      ? <DomainSection t={t} overview={overview} form={form} hostname={d.hostname} invalid={d.domainInvalid} /> : null}
+    {/* Custom domains are bound by hand in the Cloudflare dashboard; the installer never attaches one. */}
+    <div className="space-y-2 border border-border p-4">
+      <Eyebrow>{t("domainTitle")}</Eyebrow>
+      {(overview.customDomains ?? []).length
+        ? <p className="text-xs text-muted-foreground">{t("domainCurrent", { list: (overview.customDomains ?? []).join(", ") })}</p> : null}
+      <p className="text-xs leading-5 text-muted-foreground">{t("domainManualNote")}</p>
+    </div>
 
-    {update && (d.available || d.domainNew) ? <div className="space-y-3">
+    {update && d.available ? <div className="space-y-3">
       <Eyebrow>{t("updatePlanTitle")}</Eyebrow>
       <PlanList items={d.configureOnly ? [
         reader === "switched-off" ? t("planEnableAnalytics") : null,
-        d.readerConfigures && readerPlanned ? t("planAnalyticsReader") : null,
-        d.domainNew ? t("planDomain", { host: d.hostname }) : null
+        d.readerConfigures && readerPlanned ? t("planAnalyticsReader") : null
       ] : [
         t("updateFromTo", { from: shortSha(update.fromSha) || t("unknownVersion"), to: shortSha(overview.release?.sha) }),
         update.pendingMigrations ? t("updatePendingMigrations", { count: update.pendingMigrations }) : t("updateNoMigrations"),
         update.durableObjectMigration ? t("updateDoMigration") : null,
         d.repairBindings ? t("repairAnalyticsBindings", { bindings: overview.missingAnalyticsBindings!.join(", ") }) : null,
         reader === "switched-off" ? t("planEnableAnalytics") : null,
-        (reader === "missing" || reader === "switched-off") && readerPlanned ? t("planAnalyticsReader") : null,
-        d.domainNew ? t("planDomain", { host: d.hostname }) : null
+        (reader === "missing" || reader === "switched-off") && readerPlanned ? t("planAnalyticsReader") : null
       ]} />
       {update.destructiveMigrations ? <Notice tone="warning">{t("updateDestructive")}</Notice> : null}
       <Notice>{t(d.readerOnly ? "updateSafetyConfigure" : "updateSafety")}</Notice>
@@ -262,54 +250,6 @@ export function ReviewStep({ t, tMaybe, overview, accountId, readerMissing, form
         <span>{t("legacyAdopt")}</span>
       </label> : null}
     </div> : null}
-  </div>;
-}
-
-/** Optional custom domain: one of the account's zones plus a subdomain. */
-function DomainSection({ t, overview, form, hostname, invalid }: {
-  t: Translate; overview: AccountOverview; form: ReviewForm; hostname: string; invalid: boolean;
-}) {
-  const current = overview.customDomains ?? [];
-  const custom = form.domainMode === "custom";
-  const zones = overview.zones ?? [];
-  if (!zones.length) {
-    // Nothing to pick from: say why instead of hiding the option.
-    return <div className="space-y-2 border border-border p-4">
-      <Eyebrow>{t("domainTitle")}</Eyebrow>
-      {current.length ? <p className="text-xs text-muted-foreground">{t("domainCurrent", { list: current.join(", ") })}</p> : null}
-      <p className="text-xs leading-5 text-muted-foreground">
-        {overview.zonesError ? t("domainZonesError", { error: overview.zonesError }) : t("domainNoZones")}
-      </p>
-    </div>;
-  }
-  return <div className="space-y-3 border border-border p-4">
-    <Eyebrow>{t("domainTitle")}</Eyebrow>
-    {current.length ? <p className="text-xs text-muted-foreground">{t("domainCurrent", { list: current.join(", ") })}</p> : null}
-    <RadioGroup value={form.domainMode} onValueChange={value => form.setDomainMode(value === "custom" ? "custom" : "default")} className="gap-2">
-      <label className="flex items-center gap-2 text-xs"><RadioGroupItem value="default" />{t(overview.install ? "domainUseWorkersDev" : "domainKeep")}</label>
-      <label className="flex items-center gap-2 text-xs"><RadioGroupItem value="custom" />{t(current.length ? "domainAddCustom" : "domainUseCustom")}</label>
-    </RadioGroup>
-    <AutoResizer duration={0.2}>
-    <AutoTransition type="fade" duration={0.16} transitionKey={form.domainMode}>
-    {custom ? <div className="grid gap-3 sm:grid-cols-2">
-      <div className="space-y-1.5">
-        <Label htmlFor="domain-subdomain">{t("domainSubdomain")}</Label>
-        <Input id="domain-subdomain" value={form.subdomain} placeholder="insight" onChange={event => form.setSubdomain(event.target.value)} />
-      </div>
-      <div className="space-y-1.5">
-        <Label>{t("domainZone")}</Label>
-        <Select value={form.zoneId || undefined} onValueChange={form.setZoneId}>
-          <SelectTrigger className="w-full"><SelectValue placeholder={t("domainZonePlaceholder")} /></SelectTrigger>
-          <SelectContent>{(overview.zones ?? []).map(zone => <SelectItem key={zone.id} value={zone.id}>{zone.name}</SelectItem>)}</SelectContent>
-        </Select>
-      </div>
-      <p className={"text-xs sm:col-span-2 " + (invalid && form.zoneId ? "text-destructive" : "text-muted-foreground")}>
-        {invalid ? (form.zoneId ? t("domainInvalid") : t("domainHint"))
-          : current.includes(hostname) ? t("domainAlready", { host: hostname }) : t("domainPreview", { host: hostname })}
-      </p>
-    </div> : <span />}
-    </AutoTransition>
-    </AutoResizer>
   </div>;
 }
 

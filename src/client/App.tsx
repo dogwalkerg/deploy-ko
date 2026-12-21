@@ -228,18 +228,17 @@ export function App() {
     finally { setWorking(false); }
   }
 
-  async function startRun(legacyAdoptionApproved: boolean, adminPassword?: string, customDomain?: { zoneId: string; subdomain: string }) {
+  async function startRun(legacyAdoptionApproved: boolean, adminPassword?: string) {
     if (!overview?.release || !overview.intent) return;
     setWorking(true); setRunError("");
     try {
       const view = await api.startRun(accountId, {
         intent: overview.intent, sourceSha: overview.release.sha,
         artifactDigest: overview.release.artifactDigest, legacyAdoptionApproved,
-        ...(adminPassword ? { adminPassword } : {}),
-        ...(customDomain ? { customDomain } : {})
+        ...(adminPassword ? { adminPassword } : {})
       });
       if (view.run) track(`deploy_${runMode(view.run)}_started`, {
-        ...runProperties(view.run), ...reviewProperties(overview, readerMissing, Boolean(customDomain)),
+        ...runProperties(view.run), ...reviewProperties(overview, readerMissing),
         ...(view.run.intent === "install" ? { password_mode: adminPassword ? "custom" : "generated" } : {})
       });
       setRunView(view);
@@ -297,8 +296,8 @@ export function App() {
   const planMode = review && !review.blocked ? (review.configureOnly ? "configure" : review.mode) : null;
   const planArtifact = overview?.release?.artifactDigest;
   useEffect(() => {
-    if (step === 2 && !uninstallPlan && planMode && planArtifact && overview) trackPlan(planMode, accountId, planArtifact, reviewProperties(overview, readerMissing, Boolean(review?.domainNew)));
-  }, [step, planMode, accountId, planArtifact, uninstallPlan, overview, readerMissing, review?.domainNew]);
+    if (step === 2 && !uninstallPlan && planMode && planArtifact && overview) trackPlan(planMode, accountId, planArtifact, reviewProperties(overview, readerMissing));
+  }, [step, planMode, accountId, planArtifact, uninstallPlan, overview, readerMissing]);
   const canContinue = step < 2 && completed[step] && reachable(nextStep);
   const finished = completed.filter(Boolean).length;
   const percent = Math.round((finished / STEP_COUNT) * 100);
@@ -456,8 +455,7 @@ export function App() {
                 confirmText={t("confirm")} cancelText={t("cancel")}
                 onConfirm={() => {
                   if (!review?.available || review.blocked || working || uninstallLoading) return;
-                  void startRun(reviewForm.adopt, review.install && review.custom ? reviewForm.password : undefined,
-                    review.domainNew ? { zoneId: reviewForm.zoneId, subdomain: reviewForm.subdomain.trim().toLowerCase() } : undefined);
+                  void startRun(reviewForm.adopt, review.install && review.custom ? reviewForm.password : undefined);
                 }}>
                 <Button disabled={!review?.available || review.blocked || working || uninstallLoading}>
                   {working ? <RiLoader4Line data-icon="inline-start" className="animate-spin" /> : <RiArrowRightLine data-icon="inline-start" />}

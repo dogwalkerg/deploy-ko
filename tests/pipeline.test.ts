@@ -331,7 +331,7 @@ describe("one-click update", () => {
     expect(overview.missingAnalyticsBindings).toEqual(["INVOCATION_METRICS"]);
     expect(overview.blockers).toEqual([]);
     expect(overview.upToDate).toBe(sameSha);
-    const form = { adopt: false, passwordMode: "generate", domainMode: "default", subdomain: "insight", zoneId: "" } as ReviewForm;
+    const form = { adopt: false, passwordMode: "generate" } as unknown as ReviewForm;
     expect(reviewDecision(overview, true, form)).toMatchObject({ available: true, blocked: false, mode: "update", repairBindings: true });
     const run = createRun({ id: "repair", intent: "update", accountId, sourceSha, artifactDigest: artifact.manifest.artifactDigest,
       legacyAdoptionApproved: false, now: 0 });

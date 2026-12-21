@@ -60,8 +60,7 @@ export const api = {
   accounts: () => request<{ accounts: Account[] }>("/api/v1/providers/cloudflare/accounts"),
   overview: (id: string) => request<{ overview: AccountOverview }>(account(id) + "/overview"),
   run: (id: string) => request<RunView>(account(id) + "/run"),
-  startRun: (id: string, body: { intent: "install" | "update"; sourceSha: string; artifactDigest: string; legacyAdoptionApproved: boolean; adminPassword?: string;
-    customDomain?: { zoneId: string; subdomain: string } }) =>
+  startRun: (id: string, body: { intent: "install" | "update"; sourceSha: string; artifactDigest: string; legacyAdoptionApproved: boolean; adminPassword?: string }) =>
     post<RunView>(account(id) + "/run", body),
   uninstallPreview: (id: string) => request<{ plan: UninstallPlan }>(account(id) + "/uninstall"),
   startUninstall: (id: string, digest: string, confirmation: string) => post<RunView>(account(id) + "/uninstall", { digest, confirmation }),
