@@ -24,7 +24,7 @@ describe("least-privilege Cloudflare OAuth escalation", () => {
   });
   it("requests every deployment capability in a single explicit consent", () => {
     expect(requestedOAuthScopes(defaultScopes,"deploy")).toBe(
-      defaultScopes+" d1.read d1.write workers-scripts.edit workers-kv-storage.read workers-kv-storage.write account-analytics.read account-api-tokens.write"
+      defaultScopes+" d1.read d1.write workers-scripts.edit workers-scripts.admin workers-routes.write workers-kv-storage.read workers-kv-storage.write account-analytics.read account-api-tokens.write"
     );
   });
   it("never duplicates a previously allowed scope", () => {

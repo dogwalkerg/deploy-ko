@@ -5,6 +5,10 @@ import { advanceRun, type PipelineRun } from "../core/pipeline";
 import { loadPinnedRelease, checkHealth } from "../core/pipeline-runtime";
 import { githubFetcher } from "../core/github";
 import { CloudflareClient } from "../providers/cloudflare/client";
+import { discoverDeployment } from "../providers/cloudflare/discovery";
+import { accountOverview, type AccountOverview } from "../core/overview";
+import { resolvePublishedSource, type MainCommit } from "../core/source";
+import { resolveLatestPublicNightly, downloadVerifiedPublicRelease } from "../core/public-release";
 
 const RUN_KEY = "pipeline";
 const PASSWORD_KEY = "pipeline-admin-password";
@@ -68,8 +72,44 @@ export class DeploymentRun {
     if (request.method !== "POST") return new Response(null, { status: 405 });
     const body = await request.json().catch(() => ({})) as {
       run?: PipelineRun; runId?: string; leaseId?: string; adminPassword?: SealedToken; expectedUpdatedAt?: number; token?: string;
+      accountId?: string;
     };
     const now = Date.now();
+
+    // The review screen needs the verified release archive (download, decompress,
+    // SHA-256 every file) plus the account inventory. That is far beyond the 10 ms
+    // CPU cap a stateless invocation gets on the Workers Free plan, so the whole
+    // overview is assembled here, inside the account's Durable Object.
+    if (pathname === "/overview") {
+      const { accountId, token } = body;
+      if (typeof accountId !== "string" || typeof token !== "string" || !token) return json({ error: "missing" }, 400);
+      const env = this.env;
+      if (!env) return json({ error: { code: "UPSTREAM_UNAVAILABLE", message: "Deployment run storage is unavailable.", status: 503 } }, 500);
+      try {
+        const client = new CloudflareClient(token);
+        const observed = await discoverDeployment(client, accountId);
+        const github = githubFetcher(env.GITHUB_TOKEN);
+        let sourceMetadata: Promise<MainCommit> | undefined;
+        const overview = await accountOverview({
+          client, accountId, observed, source: null,
+          loadLatestRelease: async () => {
+            const pointer = await resolveLatestPublicNightly(github);
+            sourceMetadata = resolvePublishedSource(pointer.sha, github);
+            return downloadVerifiedPublicRelease(pointer, github);
+          }
+        });
+        if (overview.release && sourceMetadata) overview.source = await sourceMetadata;
+        // The Analytics Engine probe is a heuristic; keep its outcome visible in Workers Logs.
+        console.log(JSON.stringify({ event: "overview", kind: overview.deployment.kind, analyticsEngine: overview.analyticsEngine ?? null, analyticsReader: overview.analyticsReader ?? null,
+          zones: overview.zones?.length ?? null, zonesError: overview.zonesError ?? null, customDomains: overview.customDomains?.length ?? null }));
+        return json({ overview });
+      } catch (error) {
+        const failure = error instanceof DeployError
+          ? { code: error.code, message: error.message, status: error.status }
+          : { code: "UPSTREAM_UNAVAILABLE", message: error instanceof Error ? error.message : String(error), status: 502 };
+        return json({ error: failure }, 500);
+      }
+    }
 
     // Runs one pipeline step here, inside the Durable Object. Durable Objects on
     // the Workers Free plan are not held to the 10 ms CPU cap of a stateless
@@ -249,6 +289,7 @@ async function call<T>(env: Env, accountId: string, path: string, body?: unknown
 
 export const runStore = {
   read: (env: Env, accountId: string) => call<StoredRun>(env, accountId, "/pipeline"),
+  overview: (env: Env, accountId: string, token: string) => callOverview(env, accountId, token),
   create: (env: Env, accountId: string, run: PipelineRun, adminPassword?: SealedToken) =>
     call<StoredRun>(env, accountId, "/pipeline/create", { run, adminPassword }),
   advance: (env: Env, accountId: string, runId: string, token: string) =>
@@ -269,6 +310,24 @@ export interface AdvanceResult {
   stored: StoredRun;
   settled: boolean;
   settledStepIds: string[];
+}
+
+/** Builds the account overview inside the account's Durable Object (no 10 ms stateless CPU cap there). */
+async function callOverview(env: Env, accountId: string, token: string): Promise<{ overview: AccountOverview }> {
+  const response = await accountStub(env, accountId).fetch(BASE_URL + "/overview", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accountId, token })
+  });
+  if (response.status === 500) {
+    const payload = await response.json().catch(() => null) as {
+      error?: { code?: string; message?: string; status?: number } | null;
+    } | null;
+    const failure = payload?.error;
+    if (failure?.message) {
+      throw new DeployError((failure.code ?? "UPSTREAM_UNAVAILABLE") as ApiErrorCode, failure.message, failure.status ?? 502);
+    }
+  }
+  if (!response.ok) throw new DeployError("UPSTREAM_UNAVAILABLE", "Deployment run storage is unavailable.", 503);
+  return response.json() as Promise<{ overview: AccountOverview }>;
 }
 
 /** Runs the next pipeline step inside the account's Durable Object and returns its checkpoint. */

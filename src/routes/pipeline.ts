@@ -3,11 +3,9 @@ import type { Env } from "../types";
 import { DeployError } from "../types";
 import { CloudflareClient, isHostname } from "../providers/cloudflare/client";
 import { discoverDeployment } from "../providers/cloudflare/discovery";
-import { resolvePublishedSource, type MainCommit } from "../core/source";
 import { githubFetcher } from "../core/github";
-import { resolveLatestPublicNightly, downloadVerifiedPublicRelease } from "../core/public-release";
+import { resolveLatestPublicNightly } from "../core/public-release";
 import { loadPinnedRelease, checkHealth } from "../core/pipeline-runtime";
-import { accountOverview } from "../core/overview";
 import { createRun, retryRun, type PipelineIntent, type CustomDomain } from "../core/pipeline";
 import { createUninstallRun } from "../core/pipeline";
 import { previewUninstall } from "../core/uninstall";
@@ -121,21 +119,10 @@ async function publicRun(env: Env, stored: StoredRun) {
 pipelineRoutes.get("/:accountId/overview", async c => {
   const accountId = accountParam(c.req.param("accountId"));
   const client = await authorizedClient(c, accountId);
-  const observed = await discoverDeployment(client, accountId);
-  const github = githubFetcher(c.env.GITHUB_TOKEN);
-  let sourceMetadata: Promise<MainCommit> | undefined;
-  const overview = await accountOverview({
-    client, accountId, observed, source: null,
-    loadLatestRelease: async () => {
-      const pointer = await resolveLatestPublicNightly(github);
-      sourceMetadata = resolvePublishedSource(pointer.sha, github);
-      return downloadVerifiedPublicRelease(pointer, github);
-    }
-  });
-  if (overview.release && sourceMetadata) overview.source = await sourceMetadata;
-  // The Analytics Engine probe is a heuristic; keep its outcome visible in Workers Logs.
-  console.log(JSON.stringify({ event: "overview", kind: overview.deployment.kind, analyticsEngine: overview.analyticsEngine ?? null, analyticsReader: overview.analyticsReader ?? null,
-    zones: overview.zones?.length ?? null, zonesError: overview.zonesError ?? null, customDomains: overview.customDomains?.length ?? null }));
+  // Building the overview downloads and SHA-256 verifies the whole release archive,
+  // which is far beyond the 10 ms CPU cap of a stateless invocation on the Workers
+  // Free plan. It runs inside the account's Durable Object instead.
+  const { overview } = await runStore.overview(c.env, accountId, client.bearerToken);
   return c.json({ overview }, 200, NO_STORE);
 });
 
